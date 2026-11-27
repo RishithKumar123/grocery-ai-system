@@ -164,21 +164,22 @@ class ProductMatchingEngine:
                     }
 
         # 2. SECOND PRIORITY: Direct YOLO Label Match in Catalog
-        yolo_clean = self._normalize_text(yolo_label)
-        for prod in products:
-            prod_clean = self._normalize_text(prod.name)
-            if yolo_clean == prod_clean or yolo_clean in prod_clean or prod_clean in yolo_clean:
-                logger.info(f"MatchingEngine: Direct YOLO class match found for '{prod.name}'")
-                return {
-                    "product_id": prod.id,
-                    "name": prod.name,
-                    "brand": prod.brand or "YOLO Identified",
-                    "variant": prod.variant or "Standard",
-                    "weight": ocr_details.get("weight") or prod.weight or "Unspecified",
-                    "sku": prod.sku,
-                    "confidence_score": 0.90,
-                    "matching_criteria": "YOLO Class Direct Match"
-                }
+        yolo_clean = self._normalize_text(yolo_label).strip()
+        if len(yolo_clean) >= 3 and yolo_clean not in {"unknown", "item", "product", "object"}:
+            for prod in products:
+                prod_clean = self._normalize_text(prod.name).strip()
+                if yolo_clean == prod_clean or (len(yolo_clean) >= 4 and yolo_clean in prod_clean) or (len(prod_clean) >= 4 and prod_clean in yolo_clean):
+                    logger.info(f"MatchingEngine: Direct YOLO class match found for '{prod.name}'")
+                    return {
+                        "product_id": prod.id,
+                        "name": prod.name,
+                        "brand": prod.brand or "YOLO Identified",
+                        "variant": prod.variant or "Standard",
+                        "weight": ocr_details.get("weight") or prod.weight or "Unspecified",
+                        "sku": prod.sku,
+                        "confidence_score": 0.90,
+                        "matching_criteria": "YOLO Class Direct Match"
+                    }
 
         # 2b. SPECIAL BRAND ALIAS MATCH: Cadbury Dairy Milk / Patanjali / Amul
         if "dairy" in yolo_clean or "milk" in yolo_clean or "cadbury" in yolo_clean:
