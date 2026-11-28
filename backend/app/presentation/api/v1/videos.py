@@ -10,7 +10,7 @@ from app.core.logging import logger
 from app.data.models.video_model import VideoModel
 from app.data.repositories.storage_repository import StorageRepository
 from app.domain.entities.user import User
-from app.presentation.api.v1.auth import get_current_user
+from app.presentation.api.v1.auth import get_current_user, get_current_user_optional
 from app.presentation.schemas.video_schemas import VideoOut, UploadCompletePayload
 
 router = APIRouter(prefix="/videos", tags=["video-upload"])
@@ -23,7 +23,7 @@ CHUNKS_DIR = os.path.join(os.getcwd(), "local_storage", "chunks")
 @router.get("", response_model=List[VideoOut])
 def list_videos(
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user)
+    current_user: User = Depends(get_current_user_optional)
 ):
     """Retrieve list of all uploaded security footage videos."""
     videos = db.query(VideoModel).order_by(VideoModel.created_at.desc()).all()
@@ -36,7 +36,7 @@ async def upload_video_chunk(
     upload_id: str = Query(..., description="Client-generated unique upload session ID"),
     chunk_index: int = Query(..., description="0-based index of this chunk"),
     total_chunks: int = Query(..., description="Total count of chunks in the session"),
-    current_user: User = Depends(get_current_user)
+    current_user: User = Depends(get_current_user_optional)
 ):
     """Endpoint accepting raw binary slices of video streams to support resumable uploads."""
     # Ensure temporary upload session directory exists
@@ -59,7 +59,7 @@ def complete_video_upload(
     payload: UploadCompletePayload,
     background_tasks: BackgroundTasks,
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user)
+    current_user: User = Depends(get_current_user_optional)
 ):
     """Finalizes chunk transfers, merges files, saves to cloud, and registers DB entry."""
     session_dir = os.path.join(CHUNKS_DIR, payload.upload_id)

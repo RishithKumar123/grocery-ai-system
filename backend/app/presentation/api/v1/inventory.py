@@ -139,6 +139,10 @@ async def scan_inventory_image(
     from app.data.models.ai_scan_model import AIScanModel, AIScanDetectionModel
     from app.data.models.product_model import ProductModel
     from app.data.models.store_model import StoreModel
+    from app.ai.matching_engine import ProductMatchingEngine
+    from app.ai.container_detector import ContainerDetector
+    from app.ai.ocr import ExpiryOCR
+    from app.ml.yolov11_engine import YoloV11InferenceEngine
     
     # Start high-res precision timer
     start_perf = time.perf_counter()
@@ -174,7 +178,7 @@ async def scan_inventory_image(
         # 1. Detect products using YOLOv11 production inference engine
         from app.ml.yolov11_engine import YoloV11InferenceEngine
         yolo11_engine = YoloV11InferenceEngine(db=db)
-        inference_result = yolo11_engine.predict(source=file_bytes, conf=0.15)
+        inference_result = yolo11_engine.predict(source=file_bytes, conf=0.25)
         detections = inference_result["detections"]
     except Exception as e:
         scan.status = "Failed"
@@ -194,8 +198,10 @@ async def scan_inventory_image(
         if len(detections) == 0:
             from app.ai.container_detector import ContainerDetector
             from app.ai.matching_engine import ProductMatchingEngine
+            from app.ai.ocr import ExpiryOCR
             container_detector = ContainerDetector()
             matching_engine = ProductMatchingEngine()
+            ocr_helper = ExpiryOCR()
             
             c_boxes = container_detector.detect_containers(file_bytes, conf_threshold=0.20, iou_threshold=0.70)
             proposal_dets = []
@@ -205,7 +211,10 @@ async def scan_inventory_image(
                 x2_c, y2_c = min(img_w, int(box_coords[2])), min(img_h, int(box_coords[3]))
                 crop = img[y1_c:y2_c, x1_c:x2_c] if img is not None else None
                 
-                p_res = matching_engine.match_product(crop, "", {}, None, db)
+                crop_lines = ocr_helper.extract_text(crop) if crop is not None else []
+                crop_det = ocr_helper.parse_product_details(crop_lines)
+                crop_det["raw_lines"] = crop_lines
+                p_res = matching_engine.match_product(crop, "", crop_det, None, db)
                 if p_res and p_res.get("product_id"):
                     proposal_dets.append({
                         "product_id": p_res["product_id"],
@@ -219,6 +228,27 @@ async def scan_inventory_image(
                         "is_unknown": False,
                         "barcode": None
                     })
+
+            # Full image OCR fallback if still 0 boxes
+            if not proposal_dets and img is not None:
+                full_lines = ocr_helper.extract_text(img)
+                full_det = ocr_helper.parse_product_details(full_lines)
+                full_det["raw_lines"] = full_lines
+                p_res = matching_engine.match_product(img, "", full_det, None, db)
+                if p_res and p_res.get("product_id"):
+                    proposal_dets.append({
+                        "product_id": p_res["product_id"],
+                        "product_name": p_res["name"],
+                        "sku": p_res.get("sku"),
+                        "category": "Grocery",
+                        "brand": p_res.get("brand"),
+                        "confidence": p_res.get("confidence_score", 0.90),
+                        "box": [10, 10, img_w - 10, img_h - 10],
+                        "bounding_box": {"x1": 10, "y1": 10, "x2": img_w - 10, "y2": img_h - 10},
+                        "is_unknown": False,
+                        "barcode": None
+                    })
+
             if proposal_dets:
                 detections = proposal_dets
             logger.info(f"Extracted {len(detections)} multi-product candidate proposal boxes.")
@@ -267,10 +297,21 @@ async def scan_inventory_image(
 
             cropped = img[ymin_c:ymax_c, xmin_c:xmax_c]
             
-            # OCR text Recognition
+            # OCR text Recognition & Multi-Modal Verification
             ocr_lines = ocr.extract_text(cropped)
             ocr_details = ocr.parse_product_details(ocr_lines)
+            ocr_details["raw_lines"] = ocr_lines
             parsed_expiry = ocr.parse_expiry_date(ocr_lines)
+
+            # Re-verify matching using OCR & Brand Safeguard
+            p_res = matching_engine.match_product(cropped, item.get("product_name") or "", ocr_details, None, db)
+            if p_res and p_res.get("product_id"):
+                prod_id = p_res["product_id"]
+                item["product_name"] = p_res["name"]
+                if p_res.get("sku"):
+                    item["sku"] = p_res["sku"]
+                if p_res.get("confidence_score"):
+                    item["confidence"] = p_res["confidence_score"]
 
             product_counts[prod_id] = product_counts.get(prod_id, 0) + 1
 

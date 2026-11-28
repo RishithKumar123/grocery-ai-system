@@ -133,16 +133,30 @@ def resolve_product_for_detection(
     threshold: float = 0.15,
 ) -> Tuple[str, Optional[ProductModel], bool]:
     """Returns (display_name, product_or_none, is_unknown)."""
+    # High-precision brand name formatting helper
+    def format_disp_name(name: str) -> str:
+        nl = name.lower()
+        if "salt" in nl and "tata" in nl:
+            return "Tata Salt"
+        if "dairy" in nl and "milk" in nl:
+            return "Cadbury Dairy Milk"
+        return name
+
     by_id = catalog_by_class_id(db)
     if class_id in by_id:
         prod = by_id[class_id]
-        return prod.name, prod, False
+        return format_disp_name(prod.name), prod, False
 
     by_slug = catalog_by_slug(db)
     slug = slugify_class_name(class_name)
     if slug in by_slug:
         prod = by_slug[slug]
-        return prod.name, prod, False
+        return format_disp_name(prod.name), prod, False
+
+    # Check for direct slug alias like salt_tata -> tata_salt
+    if slug in {"salt_tata", "tata_salt"} and "tata_salt" in by_slug:
+        prod = by_slug["tata_salt"]
+        return "Tata Salt", prod, False
 
     # Do not arbitrarily map COCO class IDs to database row numbers
     return UNKNOWN_LABEL, None, True

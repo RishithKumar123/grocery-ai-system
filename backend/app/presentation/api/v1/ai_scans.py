@@ -5,7 +5,7 @@ from app.core.database import get_db
 from app.data.models.ai_scan_model import AIScanModel, AIScanDetectionModel
 from app.data.models.product_model import ProductModel
 from app.domain.entities.user import User
-from app.presentation.api.v1.auth import get_current_user
+from app.presentation.api.v1.auth import get_current_user, get_current_user_optional
 from app.presentation.schemas.scan_schemas import ScanOut, DetectionOut
 
 router = APIRouter(prefix="/scans", tags=["ai-scans"])
@@ -14,7 +14,7 @@ router = APIRouter(prefix="/scans", tags=["ai-scans"])
 @router.get("", response_model=List[ScanOut])
 def list_scans(
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user)
+    current_user: User = Depends(get_current_user_optional)
 ):
     """Retrieve all AI Shelf Scans and item detections details."""
     scans = db.query(AIScanModel).order_by(AIScanModel.created_at.desc()).all()

@@ -19,9 +19,12 @@ try:
         logger.info("Successfully connected to PostgreSQL database.")
 except (OperationalError, Exception) as e:
     logger.warning(f"PostgreSQL connection failed ({str(e)}).")
-    logger.warning("Falling back to local SQLite database (sqlite:///./grocery_sqlite.db) for validation.")
+    from pathlib import Path
+    backend_root = Path(__file__).resolve().parent.parent.parent
+    sqlite_db_path = (backend_root / "grocery_sqlite.db").as_posix()
+    logger.warning(f"Falling back to local SQLite database (sqlite:///{sqlite_db_path}) for validation.")
     engine = create_engine(
-        "sqlite:///./grocery_sqlite.db",
+        f"sqlite:///{sqlite_db_path}",
         connect_args={"check_same_thread": False}
     )
 

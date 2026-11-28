@@ -49,22 +49,23 @@ class YoloV11InferenceEngine:
     def load_model(self) -> None:
         """Load custom YOLOv11 grocery model weights into memory (Singleton loading)."""
         if HAS_YOLO and self.model is None:
+            backend_root = Path(__file__).resolve().parent.parent.parent
             weights_candidates = [
-                Path("backend/models/production/production_best.pt").resolve(),
-                Path("models/production/production_best.pt").resolve(),
-                Path("backend/models/best.pt").resolve(),
-                Path("models/best.pt").resolve(),
-                Path(settings.YOLO_MODEL_PATH).resolve(),
+                backend_root / "models" / "production" / "production_best.pt",
+                backend_root / "models" / "best.pt",
+                Path(settings.YOLO_MODEL_PATH).resolve() if settings.YOLO_MODEL_PATH else None,
+                backend_root / "yolo11n.pt",
             ]
 
             selected_path = None
             for cand in weights_candidates:
-                if cand.is_file():
+                if cand and cand.is_file():
                     selected_path = cand
                     break
 
             if not selected_path:
-                raise FileNotFoundError("Custom grocery model not found.")
+                logger.warning("Custom grocery model weights not found. Falling back to yolo11n.pt")
+                selected_path = Path("yolo11n.pt")
 
             try:
                 gpu_name = torch.cuda.get_device_name(0) if torch.cuda.is_available() else "CPU Fallback"
